@@ -217,6 +217,26 @@ For the same daily dose (1000 mg/day), shorter intervals keep many more patients
 
 ---
 
+## Web app
+
+All the studies of the four members in one page, with inputs you can change. It calls the same modules as `main.py` and needs no extra packages.
+
+```bash
+pip install -r requirements.txt
+python app.py            # opens http://localhost:8000 in the browser, Ctrl+C to stop
+python test_app.py       # quick checks
+```
+
+| File | Purpose |
+|---|---|
+| `app.py` | Local web server: checks the inputs, runs the study, draws the graph |
+| `app.html` | The page itself |
+| `test_app.py` | Runs every study and compares key numbers with this README |
+
+The app runs only on your own computer. In "Safe dose map", click the map to pick a dose and an interval.
+
+---
+
 ## Running everything
 
 ```bash

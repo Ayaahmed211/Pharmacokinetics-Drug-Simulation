@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Drug dose simulator</title>
+<style>
+:root{--bg:#f6f8f3;--ink:#14262a;--soft:#53676a;--teal:#0d6b73;--dark:#17262b;--line:#d3dcd8;--warm:#a94c14}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,"Segoe UI",system-ui,sans-serif;display:grid;grid-template-columns:250px minmax(0,1fr) 310px;min-height:100vh}
+nav{background:var(--dark);color:#fff;padding:22px 14px}
+nav strong{display:block;font-size:21px;line-height:1.2;padding:0 10px 6px}
+nav h2{font-size:13px;font-weight:500;color:#a9c4c4;margin:18px 10px 4px}
+nav button{display:block;width:100%;text-align:left;border:0;border-radius:7px;background:none;color:#fff;font:inherit;padding:8px 10px;cursor:pointer}
+nav button:hover{background:#26393f}
+nav button[aria-current]{background:#dff0ec;color:var(--dark);font-weight:600}
+main{padding:24px 28px}
+h1{font-size:32px;line-height:1.1;margin:0 0 4px;letter-spacing:-.01em}
+#about{margin:0 0 16px;color:var(--soft)}
+#plot{position:relative;background:#fff;border-radius:10px;aspect-ratio:11/5.2;overflow:hidden}
+#plot img{width:100%;height:100%;display:block}
+#plot.map img{cursor:crosshair}
+#plot.busy img{opacity:.35}
+#state{position:absolute;inset:0;display:grid;place-items:center;font-weight:600;color:var(--teal);pointer-events:none}
+.msg{margin:12px 0 0;padding:10px 14px;border-radius:8px;background:#fbe9dd;color:#7a3409}
+#note{margin:14px 0;max-width:75ch}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 12px 8px 0;text-align:left;border-bottom:1px solid var(--line);vertical-align:bottom}
+th{font-weight:600;color:var(--soft);font-size:14px}
+aside{background:#e9efeb;padding:24px 20px}
+aside h2{font-size:18px;margin:0 0 10px}
+aside section+section{margin-top:22px}
+.field{display:block;margin-bottom:10px;font-size:14px}
+.field span{display:flex;justify-content:space-between;align-items:center;gap:8px}
+input[type=number],select{font:inherit;font-size:15px;color:inherit;background:#fff;border:1px solid #9db0ad;border-radius:6px;padding:5px 7px}
+input[type=number]{width:88px}
+select{width:100%;margin-top:3px}
+input[type=range]{width:100%;margin:4px 0 0;accent-color:var(--teal)}
+.off{opacity:.42}
+#reset{font:inherit;font-weight:600;color:#fff;background:var(--teal);border:0;border-radius:7px;padding:10px 16px;cursor:pointer;width:100%}
+#hint{font-size:14px;color:var(--soft);margin:0 0 12px}
+:focus-visible{outline:3px solid #e08a4c;outline-offset:2px}
+@media(max-width:1150px){body{grid-template-columns:215px minmax(0,1fr)}aside{grid-column:1/-1;display:grid;grid-template-columns:1fr 2fr;gap:24px}aside section+section{margin:0}#params{columns:2;column-gap:28px}.field{break-inside:avoid}}
+@media(max-width:700px){body{display:block}main{padding:20px 16px}aside{display:block;padding:20px 16px}aside section+section{margin-top:20px}#params{columns:1}nav{padding:14px 8px}}
+</style>
+</head>
+<body>
+<nav><strong>Drug dose simulator</strong><div id="menu"></div></nav>
+<main>
+  <h1 id="title"></h1>
+  <p id="about"></p>
+  <div id="plot"><img id="img" alt="" hidden><div id="state" role="status"></div></div>
+  <p id="error" class="msg" role="alert" hidden></p>
+  <p id="warn" class="msg" hidden></p>
+  <p id="note"></p>
+  <div class="scroll"><table id="table"></table></div>
+</main>
+<aside>
+  <section id="optbox"><h2>This study</h2><div id="options"></div></section>
+  <section><h2>Drug and doses</h2><p id="hint"></p><div id="params"></div><button id="reset" type="button">Reset all values</button></section>
+</aside>
+<script>
+{
+const $=id=>document.getElementById(id);
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+let meta,current,params={},options={},ticket=0,timer,click=null,busy=false,again=false;
+
+function schedule(ms=250){clearTimeout(timer);timer=setTimeout(run,ms)}
+
+function field(spec,store){
+  const id="f-"+spec.name;
+  if(spec.choices){
+    const s=el("select",{id});
+    for(const [v,t] of spec.choices)s.append(el("option",{value:v,textContent:t}));
+    s.value=store[spec.name];
+    s.onchange=()=>{store[spec.name]=s.value;schedule(0)};
+    return el("label",{className:"field",htmlFor:id},spec.label,s);
+  }
+  const lim={min:spec.min,max:spec.max,step:spec.step};
+  const n=el("input",{type:"number",id,...lim,step:"any",value:store[spec.name]});
+  const r=el("input",{type:"range",...lim,value:store[spec.name],ariaLabel:spec.label+", slider"});
+  n.oninput=()=>{store[spec.name]=n.value;r.value=n.value;schedule(600)};
+  n.onchange=()=>schedule(0);
+  r.oninput=()=>{store[spec.name]=n.value=r.value;schedule()};
+  const box=el("div",{className:"field"},el("span",{},el("label",{htmlFor:id,textContent:spec.label}),n),r);
+  box.dataset.name=spec.name;
+  return box;
+}
+
+function drawParams(){
+  $("params").replaceChildren(...meta.params.map(s=>field(s,params)));
+  for(const box of $("params").children){
+    const on=current.uses.includes(box.dataset.name);
+    box.classList.toggle("off",!on);
+    box.querySelectorAll("input").forEach(i=>i.disabled=!on);
+  }
+  $("hint").textContent=current.uses.length?(current.uses.length<meta.params.length?"Grey values do not affect this study.":"The graph updates when you change a value."):"This study uses fixed values.";
+}
+
+function open(id){
+  current=meta.studies.find(s=>s.id===id)||meta.studies[0];
+  history.replaceState(null,"","#"+current.id);
+  for(const b of $("menu").querySelectorAll("button"))b.dataset.id===current.id?b.setAttribute("aria-current","page"):b.removeAttribute("aria-current");
+  $("title").textContent=current.title;$("about").textContent=current.about;
+  options[current.id]??=Object.fromEntries(current.options.map(o=>[o.name,o.default]));
+  $("options").replaceChildren(...current.options.map(o=>field(o,options[current.id])));
+  $("optbox").hidden=!current.options.length;
+  drawParams();
+  $("img").hidden=true;$("note").textContent="";$("table").replaceChildren();
+  run();
+}
+
+async function run(){
+  clearTimeout(timer);
+  const me=++ticket;
+  $("plot").classList.add("busy");$("state").textContent="Calculating...";
+  $("error").hidden=$("warn").hidden=true;
+  if(busy){again=true;return}
+  busy=true;
+  let r,fail="";
+  try{
+    const res=await fetch("/api/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({study:current.id,params,options:options[current.id]})});
+    r=await res.json();
+    if(!res.ok)fail=r.error;
+  }catch{fail="No answer from the app. Check that python app.py is still running."}
+  busy=false;
+  if(again){again=false;return run()}
+  if(me!==ticket)return;
+  $("plot").classList.remove("busy");$("state").textContent="";
+  if(fail){$("error").textContent=fail;$("error").hidden=false;$("img").hidden=true;$("note").textContent="";$("table").replaceChildren();return}
+  $("img").src="data:image/png;base64,"+r.image;$("img").alt=current.title+" graph. "+r.note;$("img").hidden=false;
+  click=r.click||null;$("plot").classList.toggle("map",!!click);
+  $("note").textContent=r.note;
+  $("warn").textContent=r.warnings.join(" ");$("warn").hidden=!r.warnings.length;
+  $("table").replaceChildren(
+    el("thead",{},el("tr",{},...r.columns.map(c=>el("th",{scope:"col",textContent:c})))),
+    el("tbody",{},...r.rows.map(row=>el("tr",{},...row.map(c=>el("td",{textContent:c}))))));
+}
+
+$("img").onclick=e=>{
+  if(!click)return;
+  const b=$("img").getBoundingClientRect(),[x0,y0,x1,y1]=click.box;
+  const u=((e.clientX-b.left)/b.width-x0)/(x1-x0),v=(1-(e.clientY-b.top)/b.height-y0)/(y1-y0);
+  if(u<0||u>1||v<0||v>1)return;
+  const put=(name,value,step)=>{const s=meta.params.find(p=>p.name===name);params[name]=Math.min(s.max,Math.max(s.min,Math.round(value/step)*step))};
+  put("T",click.x[0]+u*(click.x[1]-click.x[0]),.5);
+  put("D0",click.y[0]+v*(click.y[1]-click.y[0]),10);
+  drawParams();run();
+};
+
+const defaults=()=>{for(const p of meta.params)params[p.name]=p.default};
+$("reset").onclick=()=>{defaults();options={};open(current.id)};
+
+fetch("/api/meta").then(r=>r.json()).then(m=>{
+  meta=m;defaults();
+  let group="";
+  for(const s of m.studies){
+    if(s.member!==group)$("menu").append(el("h2",{textContent:group=s.member}));
+    const b=el("button",{type:"button",textContent:s.title,onclick:()=>open(s.id)});b.dataset.id=s.id;$("menu").append(b);
+  }
+  open(location.hash.slice(1));
+}).catch(()=>{$("error").textContent="The app did not start correctly. Run python app.py again.";$("error").hidden=false});
+}
+</script>
+</body>
+</html>
